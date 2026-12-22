@@ -1,0 +1,135 @@
+# AkimAI — локальный контур. Запуск: make up   (первый раз: make install)
+x-backend: &backend
+  build:
+    context: ./docker/php
+  image: akimai/backend:dev
+  env_file: .env
+  volumes:
+    - ./backend:/var/www/html
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  restart: unless-stopped
+
+services:
+  # ── Входная точка: React (статика) + проксирование /api → PHP-FPM
+  web:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+      args:
+        VITE_DEMO_MODE: ${VITE_DEMO_MODE:-false}
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - ./backend/public:/var/www/public:ro   # ассеты Horizon (/vendor/horizon)
+    depends_on: [backend]
+    restart: unless-stopped
+
+  # ── Laravel API (php-fpm)
+  backend:
+    <<: *backend
+    command: ["php-fpm"]
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\",9000)?0:1);'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ── Очереди (Horizon): OCR, индексация, уведомления
+  queue:
+    <<: *backend
+    command: ["php", "artisan", "horizon"]
+    stop_grace_period: 60s
+
+  # ── Планировщик: просрочки, напоминания, риски
+  scheduler:
+    <<: *backend
+    command: ["php", "artisan", "schedule:work"]
+
+  # ── ML-сервис (FastAPI): OCR, классификация, эмбеддинги, риск. Наружу не публикуется.
+  ml:
+    build: ./ml-service
+    image: akimai/ml:dev
+    env_file: .env
+    expose: ["8000"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: { memory: 3g }
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=512MB",
+              "-c", "effective_cache_size=1536MB", "-c", "work_mem=16MB",
+              "-c", "random_page_cost=1.1", "-c", "timezone=Asia/Almaty", "-c", "log_min_duration_statement=500"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # volatile-lru: вытесняются только ключи с TTL (кэш), очереди и локи не теряются
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "volatile-lru"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY}
+    volumes: [miniodata:/data]
+    ports: ["127.0.0.1:9001:9001"]   # консоль MinIO только с локальной машины
+    restart: unless-stopped
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on: [minio]
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_BUCKET: ${AWS_BUCKET}
+    entrypoint: >
+      /bin/sh -c "until mc alias set local http://minio:9000 $$AWS_ACCESS_KEY_ID $$AWS_SECRET_ACCESS_KEY; do sleep 2; done;
+      mc mb --ignore-existing local/$$AWS_BUCKET; mc anonymous set none local/$$AWS_BUCKET; exit 0"
+
+  # ── Антивирус (docker compose --profile av up -d, затем CLAMAV_ENABLED=true)
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [av]
+    restart: unless-stopped
+
+  # ── Dev-сервер React с горячей перезагрузкой: docker compose --profile dev up frontend-dev → :5173
+  frontend-dev:
+    image: node:22-alpine
+    profiles: [dev]
+    working_dir: /app
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host"
+    environment:
+      VITE_PROXY_TARGET: http://web
+      VITE_DEMO_MODE: "true"
+    volumes: [./frontend:/app]
+    ports: ["5173:5173"]
+    depends_on: [web]
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

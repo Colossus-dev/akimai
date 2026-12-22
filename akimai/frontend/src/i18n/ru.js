@@ -1,0 +1,16 @@
+export default {
+  'app.name': 'AkimAI',
+  'app.tagline': 'Единая система документооборота и поручений',
+  'nav.dashboard': 'Сводка', 'nav.documents': 'Документы', 'nav.assignments': 'Поручения', 'nav.search': 'Поиск',
+  'nav.audit': 'Журнал действий', 'nav.users': 'Пользователи', 'nav.system': 'Система',
+  'common.save': 'Сохранить', 'common.cancel': 'Отмена', 'common.loading': 'Загрузка…', 'common.logout': 'Выйти',
+  'common.more': 'Показать ещё', 'common.export': 'Выгрузить CSV', 'common.refresh': 'Обновить', 'common.empty': 'Ничего не найдено',
+  'common.open': 'Открыть', 'common.all': 'Все', 'common.search': 'Найти',
+  'status.new': 'Новое', 'status.assigned': 'Назначено', 'status.in_progress': 'В работе', 'status.review': 'На согласовании',
+  'status.done': 'Выполнено', 'status.overdue': 'Просрочено', 'status.cancelled': 'Отменено',
+  'dstatus.draft': 'Черновик', 'dstatus.recognizing': 'Распознаётся', 'dstatus.awaiting_confirmation': 'Ждёт проверки',
+  'dstatus.registered': 'Зарегистрирован', 'dstatus.in_execution': 'На исполнении', 'dstatus.closed': 'Закрыт',
+  'priority.0': 'Низкий', 'priority.1': 'Обычный', 'priority.2': 'Высокий', 'priority.3': 'Срочный',
+  'dir.incoming': 'Входящий', 'dir.outgoing': 'Исходящий', 'dir.internal': 'Внутренний',
+  'login.title': 'Вход в систему', 'login.email': 'Эл. почта', 'login.password': 'Пароль', 'login.submit': 'Войти',
+};
